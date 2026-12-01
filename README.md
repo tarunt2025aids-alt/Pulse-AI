@@ -1,16 +1,23 @@
-# React + Vite
+# Pulse AI — PulseWorks AI Workspace
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A React workspace with Tasks, Analytics, and Settings pages. Task examples are
+loaded from the public, read-only JSONPlaceholder API over HTTPS.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```sh
+npm install
+npm run dev
+```
 
-## React Compiler
+The task list needs an internet connection. If the API is unavailable, the
+workspace shows an error state and provides a retry action. API responses are
+validated before use, requests are cancellable, and task text is rendered as
+plain React text.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Checks
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```sh
+npm run lint
+npm run build
+```

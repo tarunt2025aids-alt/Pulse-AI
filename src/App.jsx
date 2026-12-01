@@ -1,44 +1,641 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+const TASKS_API = 'https://jsonplaceholder.typicode.com/todos?_limit=12'
+const ROUTES = ['tasks', 'analytics', 'settings']
+
+function isApiTask(value) {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    Number.isInteger(value.id) &&
+    typeof value.title === 'string' &&
+    value.title.trim().length > 0 &&
+    value.title.length <= 240 &&
+    typeof value.completed === 'boolean' &&
+    Number.isInteger(value.userId)
+  )
+}
+
+function getRouteFromHash() {
+  const route = window.location.hash.replace(/^#\/?/, '').split('/')[0]
+  return ROUTES.includes(route) ? route : 'tasks'
+}
+
+function Icon({ name }) {
+  if (name === 'tasks') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="17" rx="3" />
+        <path d="M8 9h8M8 13h8M8 17h5M9 3v3M15 3v3" />
+      </svg>
+    )
+  }
+
+  if (name === 'analytics') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+      </svg>
+    )
+  }
 
   return (
-    <main className="demo">
-      <h1>Count:{count}</h1>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.4.8l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.8l-1.6.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.4-.8l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.8l1.6-.7 1.4 2.4-1.4 1.1a7 7 0 0 1-.1 1.7Z" />
+    </svg>
+  )
+}
 
-      <button
-        type="button"
-        className="button button-primary"
-        onClick={() => setCount((current) => current + 1)}
-      >
-        Increase
-      </button>
-
-      <div className="button-row">
-        <button
-          type="button"
-          className="button button-delete"
-          onClick={() => setCount(0)}
-        >
-          Delete
-        </button>
-        <button type="button" className="button button-outline">
-          Outline
-        </button>
-        <button type="button" className="button button-secondary">
-          secondary
-        </button>
-        <button type="button" className="button button-ghost">
-          Ghost
-        </button>
+function StatCard({ label, value, note, icon, tone }) {
+  return (
+    <article className="stat-card">
+      <div className={`stat-icon ${tone}`}>
+        <Icon name={icon} />
       </div>
+      <p>{label}</p>
+      <strong>{value}</strong>
+      <span>{note}</span>
+    </article>
+  )
+}
 
-      <p>This is test</p>
-      <p>Students</p>
-      <p>I am user and age is 20</p>
-    </main>
+function Toggle({ checked, onChange, label }) {
+  return (
+    <button
+      className={`toggle ${checked ? 'toggle-on' : ''}`}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onChange}
+    >
+      <span />
+    </button>
+  )
+}
+
+function TasksPage({
+  tasks,
+  loadState,
+  loadError,
+  onRetry,
+  onToggleTask,
+  onCreateTask,
+  showCompleted,
+  compactView,
+  taskSearch,
+  onShowCompletedChange,
+}) {
+  const [formOpen, setFormOpen] = useState(false)
+  const [newTaskTitle, setNewTaskTitle] = useState('')
+
+  const visibleTasks = useMemo(() => {
+    const query = taskSearch.trim().toLowerCase()
+
+    return tasks.filter((task) => {
+      const matchesStatus = showCompleted || !task.completed
+      const matchesSearch = task.title.toLowerCase().includes(query)
+      return matchesStatus && matchesSearch
+    })
+  }, [showCompleted, taskSearch, tasks])
+
+  function submitNewTask(event) {
+    event.preventDefault()
+    const title = newTaskTitle.trim()
+    if (!title) {
+      return
+    }
+
+    onCreateTask(title)
+    setNewTaskTitle('')
+    setFormOpen(false)
+  }
+
+  return (
+    <>
+      <section className="page-intro">
+        <div>
+          <p className="overline">YOUR TEAM, IN RHYTHM</p>
+          <h1>Tasks</h1>
+          <p className="page-subtitle">
+            Keep the important work moving, one step at a time.
+          </p>
+        </div>
+        <button
+          className="primary-button"
+          type="button"
+          onClick={() => setFormOpen((isOpen) => !isOpen)}
+        >
+          <span aria-hidden="true">＋</span> New task
+        </button>
+      </section>
+
+      {formOpen && (
+        <form className="new-task-form" onSubmit={submitNewTask}>
+          <label htmlFor="new-task-title">What needs to get done?</label>
+          <div className="new-task-controls">
+            <input
+              autoFocus
+              id="new-task-title"
+              maxLength={120}
+              placeholder="Add a task to this session"
+              required
+              value={newTaskTitle}
+              onChange={(event) => setNewTaskTitle(event.target.value)}
+            />
+            <button className="primary-button" type="submit">Add task</button>
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => setFormOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      <section className="stats-grid" aria-label="Task summary">
+        <StatCard
+          icon="tasks"
+          label="Total tasks"
+          note="In this workspace"
+          tone="violet"
+          value={tasks.length}
+        />
+        <StatCard
+          icon="tasks"
+          label="Completed"
+          note="Nice work"
+          tone="green"
+          value={tasks.filter((task) => task.completed).length}
+        />
+        <StatCard
+          icon="analytics"
+          label="In progress"
+          note="Ready for a next step"
+          tone="amber"
+          value={tasks.filter((task) => !task.completed).length}
+        />
+        <StatCard
+          icon="analytics"
+          label="Completion"
+          note="Across all tasks"
+          tone="blue"
+          value={`${tasks.length ? Math.round((tasks.filter((task) => task.completed).length / tasks.length) * 100) : 0}%`}
+        />
+      </section>
+
+      <section className="panel task-panel" aria-labelledby="task-list-title">
+        <div className="panel-heading task-panel-heading">
+          <div>
+            <h2 id="task-list-title">All tasks</h2>
+            <p>Changes here are local to this session; the API is read-only.</p>
+          </div>
+          <div className="task-panel-actions">
+            <span className={`connection-pill ${loadState}`}>
+              <span />
+              {loadState === 'success'
+                ? 'API connected'
+                : loadState === 'loading'
+                  ? 'Connecting'
+                  : 'Offline'}
+            </span>
+            <label className="completed-filter">
+              <input
+                type="checkbox"
+                checked={showCompleted}
+                onChange={onShowCompletedChange}
+              />
+              Show completed
+            </label>
+          </div>
+        </div>
+
+        {loadState === 'loading' && (
+          <div className="task-loading" role="status">Loading tasks from the API…</div>
+        )}
+
+        {loadState === 'error' && (
+          <div className="api-error" role="alert">
+            <span>{loadError}</span>
+            <button className="text-button" type="button" onClick={onRetry}>
+              Try again
+            </button>
+          </div>
+        )}
+
+        {tasks.length > 0 && (
+          <div className={`task-list ${compactView ? 'compact-list' : ''}`}>
+            {visibleTasks.length > 0 ? visibleTasks.map((task) => (
+              <article
+                className={`task-row ${task.completed ? 'task-complete' : ''}`}
+                key={task.id}
+              >
+                <input
+                  aria-label={`${task.completed ? 'Mark incomplete' : 'Mark complete'}: ${task.title}`}
+                  checked={task.completed}
+                  type="checkbox"
+                  onChange={() => onToggleTask(task.id)}
+                />
+                <div className="task-content">
+                  <h3>{task.title}</h3>
+                  <span>{typeof task.id === 'number' ? `API task · #${task.id}` : 'Created in this session'}</span>
+                </div>
+                <span className={`task-status ${task.completed ? 'status-done' : 'status-open'}`}>
+                  {task.completed ? 'Completed' : 'In progress'}
+                </span>
+              </article>
+            )) : (
+              <div className="task-empty">
+                <h3>No tasks match your view.</h3>
+                <p>Change your search or show completed tasks.</p>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </>
+  )
+}
+
+function AnalyticsPage({ tasks, loadState }) {
+  const completed = tasks.filter((task) => task.completed).length
+  const open = tasks.length - completed
+  const completionRate = tasks.length
+    ? Math.round((completed / tasks.length) * 100)
+    : 0
+
+  return (
+    <>
+      <section className="page-intro">
+        <div>
+          <p className="overline">SIGNALS, NOT NOISE</p>
+          <h1>Analytics</h1>
+          <p className="page-subtitle">
+            A clear view of your team’s task progress.
+          </p>
+        </div>
+        <span className="period-pill">Current workspace</span>
+      </section>
+
+      <section className="stats-grid" aria-label="Workspace analytics">
+        <StatCard icon="tasks" label="Total tasks" note="Current dataset" tone="violet" value={tasks.length} />
+        <StatCard icon="tasks" label="Completed" note="Marked done" tone="green" value={completed} />
+        <StatCard icon="analytics" label="Open" note="Still in progress" tone="amber" value={open} />
+        <StatCard icon="analytics" label="Completion rate" note="Of all loaded tasks" tone="blue" value={`${completionRate}%`} />
+      </section>
+
+      <div className="analytics-grid">
+        <section className="panel completion-panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Completion overview</h2>
+              <p>Based on the tasks currently loaded in this workspace.</p>
+            </div>
+            <span className="chart-menu" aria-hidden="true">···</span>
+          </div>
+          {loadState === 'loading' ? (
+            <div className="task-loading">Waiting for task data…</div>
+          ) : (
+            <div className="completion-content">
+              <div
+                className="completion-ring"
+                style={{
+                  background: `conic-gradient(#765be8 ${completionRate}%, #e9e6f4 0)`,
+                }}
+                aria-label={`${completionRate}% complete`}
+              >
+                <div>
+                  <strong>{completionRate}%</strong>
+                  <span>complete</span>
+                </div>
+              </div>
+              <div className="completion-legend">
+                <div><span className="legend-dot done-dot" />Completed<strong>{completed}</strong></div>
+                <div><span className="legend-dot open-dot" />In progress<strong>{open}</strong></div>
+                <p>{loadState === 'error' ? 'Task data could not be loaded.' : 'Progress updates when tasks are checked off.'}</p>
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="panel distribution-panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Task distribution</h2>
+              <p>Current status breakdown</p>
+            </div>
+          </div>
+          <div className="distribution-row">
+            <div className="distribution-label"><span>Completed</span><strong>{completed}</strong></div>
+            <div className="distribution-track"><span className="distribution-done" style={{ width: `${completionRate}%` }} /></div>
+          </div>
+          <div className="distribution-row">
+            <div className="distribution-label"><span>In progress</span><strong>{open}</strong></div>
+            <div className="distribution-track"><span className="distribution-open" style={{ width: `${tasks.length ? 100 - completionRate : 0}%` }} /></div>
+          </div>
+          <div className="analytics-source">
+            <span className={`source-indicator ${loadState}`} />
+            {loadState === 'success' ? 'Live data from JSONPlaceholder' : loadState === 'loading' ? 'Connecting to task API' : 'API connection unavailable'}
+          </div>
+        </section>
+      </div>
+    </>
+  )
+}
+
+function SettingsPage({ showCompleted, onShowCompletedChange, compactView, onCompactViewChange }) {
+  return (
+    <>
+      <section className="page-intro">
+        <div>
+          <p className="overline">MAKE IT YOURS</p>
+          <h1>Settings</h1>
+          <p className="page-subtitle">
+            Tune your workspace to the way you work.
+          </p>
+        </div>
+      </section>
+
+      <section className="panel settings-panel" aria-labelledby="preferences-title">
+        <div className="panel-heading">
+          <div>
+            <h2 id="preferences-title">Task preferences</h2>
+            <p>These preferences apply to your current browser session.</p>
+          </div>
+        </div>
+        <div className="settings-list">
+          <div className="setting-row">
+            <div>
+              <h3>Show completed tasks</h3>
+              <p>Keep completed work visible in your task list.</p>
+            </div>
+            <Toggle
+              checked={showCompleted}
+              label="Show completed tasks"
+              onChange={onShowCompletedChange}
+            />
+          </div>
+          <div className="setting-row">
+            <div>
+              <h3>Compact task list</h3>
+              <p>Use less vertical space for each task.</p>
+            </div>
+            <Toggle
+              checked={compactView}
+              label="Compact task list"
+              onChange={onCompactViewChange}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="panel api-settings-panel" aria-labelledby="api-settings-title">
+        <div className="panel-heading">
+          <div>
+            <h2 id="api-settings-title">Data connection</h2>
+            <p>Tasks are fetched from a public, read-only demo API.</p>
+          </div>
+          <span className="connection-pill success"><span />Read-only</span>
+        </div>
+        <dl className="api-details">
+          <div><dt>Provider</dt><dd>JSONPlaceholder</dd></div>
+          <div><dt>Transport</dt><dd>HTTPS · GET only</dd></div>
+          <div><dt>Credentials</dt><dd>None sent</dd></div>
+          <div><dt>Endpoint</dt><dd>jsonplaceholder.typicode.com/todos</dd></div>
+        </dl>
+        <p className="safe-data-note">
+          API text is treated as plain text and checked before it is displayed.
+          Task edits stay in this session and are not sent to the API.
+        </p>
+      </section>
+    </>
+  )
+}
+
+function App() {
+  const [activePage, setActivePage] = useState(getRouteFromHash)
+  const [tasks, setTasks] = useState([])
+  const [loadState, setLoadState] = useState('loading')
+  const [loadError, setLoadError] = useState('')
+  const [retryCount, setRetryCount] = useState(0)
+  const [taskSearch, setTaskSearch] = useState('')
+  const [showCompleted, setShowCompleted] = useState(true)
+  const [compactView, setCompactView] = useState(false)
+
+  useEffect(() => {
+    function syncRoute() {
+      setActivePage(getRouteFromHash())
+    }
+
+    window.addEventListener('hashchange', syncRoute)
+    return () => window.removeEventListener('hashchange', syncRoute)
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+
+    async function fetchTasks() {
+      setLoadState('loading')
+      setLoadError('')
+
+      try {
+        const response = await fetch(TASKS_API, {
+          method: 'GET',
+          credentials: 'omit',
+          mode: 'cors',
+          referrerPolicy: 'no-referrer',
+          signal: controller.signal,
+        })
+
+        if (!response.ok) {
+          throw new Error(`Tasks API returned ${response.status}.`)
+        }
+
+        const contentType = response.headers.get('content-type') || ''
+        if (!contentType.includes('application/json')) {
+          throw new Error('Tasks API did not return JSON.')
+        }
+
+        const data = await response.json()
+        if (!Array.isArray(data)) {
+          throw new Error('Tasks API returned an invalid response.')
+        }
+
+        const validTasks = data
+          .slice(0, 12)
+          .filter(isApiTask)
+          .map((task) => ({ ...task, source: 'api' }))
+        if (validTasks.length === 0) {
+          throw new Error('Tasks API returned no valid tasks.')
+        }
+
+        setTasks((currentTasks) => [
+          ...currentTasks.filter((task) => task.source === 'local'),
+          ...validTasks,
+        ])
+        setLoadState('success')
+      } catch (error) {
+        if (error.name === 'AbortError') {
+          return
+        }
+
+        console.error('Could not load tasks from JSONPlaceholder.', error)
+        setLoadError('Could not load tasks. Check your connection and try again.')
+        setLoadState('error')
+      }
+    }
+
+    fetchTasks()
+    return () => controller.abort()
+  }, [retryCount])
+
+  function toggleTask(taskId) {
+    setTasks((currentTasks) =>
+      currentTasks.map((task) =>
+        task.id === taskId ? { ...task, completed: !task.completed } : task,
+      ),
+    )
+  }
+
+  function createTask(title) {
+    setTasks((currentTasks) => [
+      {
+        id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        title,
+        completed: false,
+        userId: 0,
+        source: 'local',
+      },
+      ...currentTasks,
+    ])
+  }
+
+  const currentPageTitle = activePage[0].toUpperCase() + activePage.slice(1)
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <a className="pulse-brand" href="#/tasks" aria-label="Pulse AI workspace home">
+          <span className="pulse-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 28">
+              <path d="M3 15h5l3-8 5 15 3-8h6" />
+            </svg>
+          </span>
+          <span>Pulse<span className="brand-ai"> AI</span></span>
+        </a>
+
+        <div className="workspace-switcher">
+          <div className="workspace-avatar">PW</div>
+          <div className="workspace-copy">
+            <span>WORKSPACE</span>
+            <strong>PulseWorks AI</strong>
+          </div>
+          <span className="switcher-chevron" aria-hidden="true">⌄</span>
+        </div>
+
+        <nav className="sidebar-nav" aria-label="Workspace navigation">
+          <p className="nav-section-label">WORKSPACE</p>
+          {ROUTES.map((route) => (
+            <a
+              className={`nav-link ${activePage === route ? 'nav-link-active' : ''}`}
+              href={`#/${route}`}
+              key={route}
+              aria-current={activePage === route ? 'page' : undefined}
+            >
+              <Icon name={route} />
+              <span>{route[0].toUpperCase() + route.slice(1)}</span>
+              {route === 'tasks' && tasks.length > 0 && (
+                <span className="nav-count">{tasks.length}</span>
+              )}
+            </a>
+          ))}
+        </nav>
+
+        <div className="sidebar-bottom">
+          <div className="sidebar-tip">
+            <div className="tip-spark" aria-hidden="true">✦</div>
+            <strong>A little momentum</strong>
+            <p>Small steps add up to meaningful progress.</p>
+          </div>
+          <div className="profile-row">
+            <div className="profile-avatar">PW</div>
+            <div>
+              <strong>Workspace owner</strong>
+              <span>PulseWorks AI</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="breadcrumb">
+            <span>PulseWorks AI</span>
+            <span className="breadcrumb-divider">/</span>
+            <strong>{currentPageTitle}</strong>
+          </div>
+          <div className="topbar-actions">
+            {activePage === 'tasks' && (
+              <label className="task-search">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="10.8" cy="10.8" r="6.8" />
+                  <path d="m16 16 4.5 4.5" />
+                </svg>
+                <input
+                  aria-label="Search tasks"
+                  type="search"
+                  placeholder="Search tasks"
+                  value={taskSearch}
+                  onChange={(event) => setTaskSearch(event.target.value)}
+                />
+              </label>
+            )}
+            <span className={`topbar-status ${loadState}`}>
+              <span />
+              {loadState === 'success' ? 'Connected' : loadState === 'loading' ? 'Syncing' : 'Offline'}
+            </span>
+            <div className="user-avatar" aria-label="PulseWorks AI user">PW</div>
+          </div>
+        </header>
+
+        <div className="page-container">
+          {activePage === 'tasks' && (
+            <TasksPage
+              tasks={tasks}
+              loadState={loadState}
+              loadError={loadError}
+              onRetry={() => setRetryCount((count) => count + 1)}
+              onToggleTask={toggleTask}
+              onCreateTask={createTask}
+              showCompleted={showCompleted}
+              compactView={compactView}
+              taskSearch={taskSearch}
+              onShowCompletedChange={(event) => setShowCompleted(event.target.checked)}
+            />
+          )}
+          {activePage === 'analytics' && (
+            <AnalyticsPage tasks={tasks} loadState={loadState} />
+          )}
+          {activePage === 'settings' && (
+            <SettingsPage
+              showCompleted={showCompleted}
+              onShowCompletedChange={() => setShowCompleted((value) => !value)}
+              compactView={compactView}
+              onCompactViewChange={() => setCompactView((value) => !value)}
+            />
+          )}
+
+          <footer className="workspace-footer">
+            <span>Pulse AI · PulseWorks AI workspace</span>
+            <span>Task data from JSONPlaceholder</span>
+          </footer>
+        </div>
+      </main>
+    </div>
   )
 }
 
