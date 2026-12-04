@@ -1,21 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
+import {
+  createTask as createApiTask,
+  deleteTask as deleteApiTask,
+  getTasks,
+  updateTask as updateApiTask,
+} from './api.js'
 import './App.css'
 
-const TASKS_API = 'https://jsonplaceholder.typicode.com/todos?_limit=12'
 const ROUTES = ['tasks', 'analytics', 'settings']
-
-function isApiTask(value) {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    Number.isInteger(value.id) &&
-    typeof value.title === 'string' &&
-    value.title.trim().length > 0 &&
-    value.title.length <= 240 &&
-    typeof value.completed === 'boolean' &&
-    Number.isInteger(value.userId)
-  )
-}
 
 function getRouteFromHash() {
   const route = window.location.hash.replace(/^#\/?/, '').split('/')[0]
@@ -83,6 +75,9 @@ function TasksPage({
   onRetry,
   onToggleTask,
   onCreateTask,
+  onDeleteTask,
+  operationBusy,
+  operationError,
   showCompleted,
   compactView,
   taskSearch,
@@ -101,16 +96,18 @@ function TasksPage({
     })
   }, [showCompleted, taskSearch, tasks])
 
-  function submitNewTask(event) {
+  async function submitNewTask(event) {
     event.preventDefault()
     const title = newTaskTitle.trim()
     if (!title) {
       return
     }
 
-    onCreateTask(title)
-    setNewTaskTitle('')
-    setFormOpen(false)
+    const created = await onCreateTask(title)
+    if (created) {
+      setNewTaskTitle('')
+      setFormOpen(false)
+    }
   }
 
   return (
@@ -145,7 +142,9 @@ function TasksPage({
               value={newTaskTitle}
               onChange={(event) => setNewTaskTitle(event.target.value)}
             />
-            <button className="primary-button" type="submit">Add task</button>
+            <button className="primary-button" type="submit" disabled={operationBusy}>
+              {operationBusy ? 'Saving…' : 'Add task'}
+            </button>
             <button
               className="text-button"
               type="button"
@@ -192,7 +191,7 @@ function TasksPage({
         <div className="panel-heading task-panel-heading">
           <div>
             <h2 id="task-list-title">All tasks</h2>
-            <p>Changes here are local to this session; the API is read-only.</p>
+            <p>Task changes are sent to the demo API and shown in this session.</p>
           </div>
           <div className="task-panel-actions">
             <span className={`connection-pill ${loadState}`}>
@@ -213,6 +212,13 @@ function TasksPage({
             </label>
           </div>
         </div>
+
+        {operationBusy && (
+          <div className="task-operation-status" role="status">Saving task changes…</div>
+        )}
+        {operationError && (
+          <div className="task-operation-error" role="alert">{operationError}</div>
+        )}
 
         {loadState === 'loading' && (
           <div className="task-loading" role="status">Loading tasks from the API…</div>
@@ -237,8 +243,9 @@ function TasksPage({
                 <input
                   aria-label={`${task.completed ? 'Mark incomplete' : 'Mark complete'}: ${task.title}`}
                   checked={task.completed}
+                  disabled={operationBusy}
                   type="checkbox"
-                  onChange={() => onToggleTask(task.id)}
+                  onChange={() => onToggleTask(task)}
                 />
                 <div className="task-content">
                   <h3>{task.title}</h3>
@@ -247,6 +254,15 @@ function TasksPage({
                 <span className={`task-status ${task.completed ? 'status-done' : 'status-open'}`}>
                   {task.completed ? 'Completed' : 'In progress'}
                 </span>
+                <button
+                  aria-label={`Delete task: ${task.title}`}
+                  className="delete-task-button"
+                  disabled={operationBusy}
+                  onClick={() => onDeleteTask(task)}
+                  type="button"
+                >
+                  ×
+                </button>
               </article>
             )) : (
               <div className="task-empty">
@@ -397,19 +413,19 @@ function SettingsPage({ showCompleted, onShowCompletedChange, compactView, onCom
         <div className="panel-heading">
           <div>
             <h2 id="api-settings-title">Data connection</h2>
-            <p>Tasks are fetched from a public, read-only demo API.</p>
+            <p>Tasks use the public JSONPlaceholder demo API.</p>
           </div>
-          <span className="connection-pill success"><span />Read-only</span>
+          <span className="connection-pill success"><span />Demo API</span>
         </div>
         <dl className="api-details">
           <div><dt>Provider</dt><dd>JSONPlaceholder</dd></div>
-          <div><dt>Transport</dt><dd>HTTPS · GET only</dd></div>
+          <div><dt>Methods</dt><dd>GET · POST · PUT · DELETE</dd></div>
           <div><dt>Credentials</dt><dd>None sent</dd></div>
           <div><dt>Endpoint</dt><dd>jsonplaceholder.typicode.com/todos</dd></div>
         </dl>
         <p className="safe-data-note">
-          API text is treated as plain text and checked before it is displayed.
-          Task edits stay in this session and are not sent to the API.
+          API responses are validated and task text is rendered as plain text.
+          JSONPlaceholder simulates writes; changes are not persisted by the service.
         </p>
       </section>
     </>
@@ -421,6 +437,8 @@ function App() {
   const [tasks, setTasks] = useState([])
   const [loadState, setLoadState] = useState('loading')
   const [loadError, setLoadError] = useState('')
+  const [operationError, setOperationError] = useState('')
+  const [operationBusy, setOperationBusy] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
   const [taskSearch, setTaskSearch] = useState('')
   const [showCompleted, setShowCompleted] = useState(true)
@@ -443,38 +461,11 @@ function App() {
       setLoadError('')
 
       try {
-        const response = await fetch(TASKS_API, {
-          method: 'GET',
-          credentials: 'omit',
-          mode: 'cors',
-          referrerPolicy: 'no-referrer',
-          signal: controller.signal,
-        })
-
-        if (!response.ok) {
-          throw new Error(`Tasks API returned ${response.status}.`)
-        }
-
-        const contentType = response.headers.get('content-type') || ''
-        if (!contentType.includes('application/json')) {
-          throw new Error('Tasks API did not return JSON.')
-        }
-
-        const data = await response.json()
-        if (!Array.isArray(data)) {
-          throw new Error('Tasks API returned an invalid response.')
-        }
-
-        const validTasks = data
-          .slice(0, 12)
-          .filter(isApiTask)
+        const validTasks = (await getTasks({ signal: controller.signal }))
           .map((task) => ({ ...task, source: 'api' }))
-        if (validTasks.length === 0) {
-          throw new Error('Tasks API returned no valid tasks.')
-        }
 
         setTasks((currentTasks) => [
-          ...currentTasks.filter((task) => task.source === 'local'),
+          ...currentTasks.filter((task) => task.source === 'session'),
           ...validTasks,
         ])
         setLoadState('success')
@@ -493,25 +484,72 @@ function App() {
     return () => controller.abort()
   }, [retryCount])
 
-  function toggleTask(taskId) {
-    setTasks((currentTasks) =>
-      currentTasks.map((task) =>
-        task.id === taskId ? { ...task, completed: !task.completed } : task,
-      ),
-    )
+  async function toggleTask(task) {
+    setOperationBusy(true)
+    setOperationError('')
+    try {
+      const updatedTask = await updateApiTask({
+        ...task,
+        completed: !task.completed,
+      })
+      setTasks((currentTasks) =>
+        currentTasks.map((currentTask) =>
+          currentTask.id === task.id
+            ? {
+                ...updatedTask,
+                id: currentTask.id,
+                apiId: currentTask.apiId ?? currentTask.id,
+                source: currentTask.source,
+              }
+            : currentTask,
+        ),
+      )
+    } catch (error) {
+      console.error('Could not update task through JSONPlaceholder.', error)
+      setOperationError('Could not update this task. Please try again.')
+    } finally {
+      setOperationBusy(false)
+    }
   }
 
-  function createTask(title) {
-    setTasks((currentTasks) => [
-      {
-        id: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        title,
-        completed: false,
-        userId: 0,
-        source: 'local',
-      },
-      ...currentTasks,
-    ])
+  async function createTask(title) {
+    setOperationBusy(true)
+    setOperationError('')
+    try {
+      const createdTask = await createApiTask(title)
+      setTasks((currentTasks) => [
+        {
+          ...createdTask,
+          id: `session-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          apiId: createdTask.id,
+          source: 'session',
+        },
+        ...currentTasks,
+      ])
+      return true
+    } catch (error) {
+      console.error('Could not create task through JSONPlaceholder.', error)
+      setOperationError('Could not create this task. Please try again.')
+      return false
+    } finally {
+      setOperationBusy(false)
+    }
+  }
+
+  async function removeTask(task) {
+    setOperationBusy(true)
+    setOperationError('')
+    try {
+      await deleteApiTask(task.apiId ?? task.id)
+      setTasks((currentTasks) =>
+        currentTasks.filter((currentTask) => currentTask.id !== task.id),
+      )
+    } catch (error) {
+      console.error('Could not delete task through JSONPlaceholder.', error)
+      setOperationError('Could not delete this task. Please try again.')
+    } finally {
+      setOperationBusy(false)
+    }
   }
 
   const currentPageTitle = activePage[0].toUpperCase() + activePage.slice(1)
@@ -611,6 +649,9 @@ function App() {
               onRetry={() => setRetryCount((count) => count + 1)}
               onToggleTask={toggleTask}
               onCreateTask={createTask}
+              onDeleteTask={removeTask}
+              operationBusy={operationBusy}
+              operationError={operationError}
               showCompleted={showCompleted}
               compactView={compactView}
               taskSearch={taskSearch}

@@ -640,6 +640,31 @@
   white-space: nowrap;
 }
 
+.delete-task-button {
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #a0a3af;
+  cursor: pointer;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.delete-task-button:hover:not(:disabled) {
+  background: #fff0f0;
+  color: #c64f58;
+}
+
+.delete-task-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .status-open {
   background: #fff4e6;
   color: #bd7d2c;
@@ -656,7 +681,9 @@
 
 .task-loading,
 .api-error,
-.task-empty {
+.task-empty,
+.task-operation-status,
+.task-operation-error {
   display: flex;
   min-height: 110px;
   align-items: center;
@@ -669,6 +696,19 @@
 
 .api-error {
   flex-wrap: wrap;
+  color: #a4535a;
+}
+
+.task-operation-status,
+.task-operation-error {
+  min-height: 0;
+  justify-content: flex-start;
+  padding: 10px 20px;
+  border-bottom: 1px solid #f0f0f4;
+  font-size: 0.68rem;
+}
+
+.task-operation-error {
   color: #a4535a;
 }
 
@@ -1180,7 +1220,7 @@
   }
 
   .task-row {
-    grid-template-columns: 18px minmax(0, 1fr) auto;
+    grid-template-columns: 18px minmax(0, 1fr) auto 24px;
     gap: 8px;
   }
 
